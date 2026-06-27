@@ -2,7 +2,7 @@ export const getLanguageById = (language) => {
   const key = language.toLowerCase().trim();
 
   const languageMap = {
-    "c++": 54,
+    "cpp": 54,
     "python": 71,
     "py": 71,
     "java": 62,

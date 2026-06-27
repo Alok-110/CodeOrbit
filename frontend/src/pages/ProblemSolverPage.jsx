@@ -79,28 +79,57 @@ const IconOrboTab = () => (
     <path d="M8 15.5 Q12 18.5 16 15.5" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round"/>
   </svg>
 )
+// fallback templates — only used if problem.startCode is missing
 const LANG_TEMPLATES = {
-  javascript: `/**\n * @param {number[]} nums\n * @param {number} target\n * @return {number[]}\n */\nvar solution = function(input) {\n  // Your solution here\n\n};`,
-  python:     `class Solution:\n    def solve(self, input):\n        # Your solution here\n        pass`,
-  cpp:        `#include <bits/stdc++.h>\nusing namespace std;\n\nclass Solution {\npublic:\n    auto solve(auto input) {\n        // Your solution here\n    }\n};`,
-  java:       `class Solution {\n    public Object solve(Object input) {\n        // Your solution here\n        return null;\n    }\n}`,
+  javascript: `// Read input from stdin\nconst lines = require('fs').readFileSync('/dev/stdin','utf8').trim().split('\\n');\n// Write your solution here\n\nconsole.log("output");`,
+  python:     `import sys\ninput_data = sys.stdin.read().strip()\n# Write your solution here\n\nprint("output")`,
+  "c++":      `#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    // Read input\n    // Write your solution\n    cout << "output" << endl;\n    return 0;\n}`,
+  java:       `import java.util.*;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        // Write your solution\n        System.out.println("output");\n    }\n}`,
 }
 
 const LANGUAGES = [
   { label: "JavaScript", value: "javascript" },
   { label: "Python",     value: "python"     },
-  { label: "C++",        value: "cpp"        },
+  { label: "C++",        value: "c++"        },  // ← matches backend enum + languageMap
   { label: "Java",       value: "java"       },
 ]
 
-const DIFF_CONFIG = {
-  Easy:   { color: "#10B981", bg: "rgba(16,185,129,0.12)",  border: "rgba(16,185,129,0.3)" },
-  Medium: { color: "#FFB400", bg: "rgba(255,180,0,0.12)",   border: "rgba(255,180,0,0.3)"  },
-  Hard:   { color: "#EF4444", bg: "rgba(239,68,68,0.12)",   border: "rgba(239,68,68,0.3)"  },
+// Monaco uses "cpp" internally, backend uses "c++"
+const toMonacoLang = {
+  javascript: "javascript",
+  python:     "python",
+  "c++":      "cpp",
+  java:       "java",
 }
 
-// extension helper
-const ext = { javascript: "js", python: "py", cpp: "cpp", java: "java" }
+// file extension per language
+const ext = { javascript: "js", python: "py", "c++": "cpp", java: "java" }
+
+// handle both lowercase (from DB) and Title case difficulty
+const DIFF_CONFIG = {
+  Easy:   { color: "#10B981", bg: "rgba(16,185,129,0.12)", border: "rgba(16,185,129,0.3)" },
+  easy:   { color: "#10B981", bg: "rgba(16,185,129,0.12)", border: "rgba(16,185,129,0.3)" },
+  Medium: { color: "#FFB400", bg: "rgba(255,180,0,0.12)",  border: "rgba(255,180,0,0.3)"  },
+  medium: { color: "#FFB400", bg: "rgba(255,180,0,0.12)",  border: "rgba(255,180,0,0.3)"  },
+  Hard:   { color: "#EF4444", bg: "rgba(239,68,68,0.12)",  border: "rgba(239,68,68,0.3)"  },
+  hard:   { color: "#EF4444", bg: "rgba(239,68,68,0.12)",  border: "rgba(239,68,68,0.3)"  },
+}
+
+// decode base64 strings from judge0 (results come back encoded)
+const fromBase64 = (str) => {
+  if (!str) return ""
+  try { return atob(str) } catch { return str }
+}
+
+// get starter code from problem.startCode or fallback to template
+const getStartCode = (problem, lang) => {
+  if (!problem?.startCode?.length) return LANG_TEMPLATES[lang] || ""
+  const found = problem.startCode.find(s =>
+    s.language?.toLowerCase() === lang?.toLowerCase() ||
+    s.language === lang
+  )
+  return found?.initialCode || LANG_TEMPLATES[lang] || ""
+}
 
 // ─────────────────────────────────────────────────────────────────────
 // MONACO THEME — defined once
@@ -148,7 +177,7 @@ function MonacoEditor({ value, onChange, language }) {
   return (
     <Editor
       height="100%"
-      language={language}
+      language={toMonacoLang[language] || language}
       value={value}
       theme="codeorbit"
       onChange={val => onChange?.(val ?? "")}
@@ -259,7 +288,9 @@ export default function ProblemSolverPage() {
       setLoading(true); setFetchErr(null)
       try {
         const res = await axiosClient.get(`/problems/${id}`)
-        setProblem(res.data?.data || res.data)
+        const data = res.data?.data || res.data
+        setProblem(data)
+        setCode(getStartCode(data, language))  // ← use problem's startCode
       } catch (e) {
         setFetchErr(e?.response?.data?.message || "Problem not found.")
       } finally { setLoading(false) }
@@ -313,7 +344,10 @@ export default function ProblemSolverPage() {
   const [language, setLanguage] = useState("javascript")
   const [code, setCode]         = useState(LANG_TEMPLATES.javascript)
 
-  const handleLangChange = lang => { setLanguage(lang); setCode(LANG_TEMPLATES[lang] || "") }
+  const handleLangChange = lang => {
+    setLanguage(lang)
+    setCode(getStartCode(problem, lang))
+  }
 
   // ── layout ────────────────────────────────────────────────────────
   const containerRef           = useRef(null)
@@ -1020,8 +1054,10 @@ export default function ProblemSolverPage() {
                           </div>
 
                           {/* error message */}
-                          {submitResult.error && (
-                            <div className="result-error">{submitResult.error}</div>
+                          {(submitResult.error || submitResult.errorMessage) && (
+                            <div className="result-error">
+                              {fromBase64(submitResult.errorMessage || submitResult.error)}
+                            </div>
                           )}
                         </div>
                       )
@@ -1058,9 +1094,14 @@ export default function ProblemSolverPage() {
                                     {r.time   && <span><IconClock /> {r.time}s</span>}
                                     {r.memory && <span><IconMemory /> {r.memory} KB</span>}
                                   </div>
+                                  {r.stdout && (
+                                    <div style={{ marginTop: 8, fontFamily: "monospace", fontSize: 12, color: "#10B981", background: "rgba(16,185,129,0.06)", border: "0.5px solid rgba(16,185,129,0.2)", borderRadius: 6, padding: "6px 10px" }}>
+                                      {fromBase64(r.stdout)}
+                                    </div>
+                                  )}
                                   {(r.stderr || r.compile_output) && (
                                     <div className="result-error" style={{ marginTop: 8 }}>
-                                      {r.stderr || r.compile_output}
+                                      {fromBase64(r.stderr || r.compile_output)}
                                     </div>
                                   )}
                                 </div>

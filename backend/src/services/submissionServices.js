@@ -3,42 +3,43 @@ import Submission from "../models/submissionModel.js";
 import User from "../models/userModel.js";
 import { getLanguageById } from "../utils/languageMap.js";
 import { runBatch } from "./judge0Services.js";
-
+import { buildFinalCode, getDriver } from "./problemServices.js";
 
 export const submitCodeService = async (userId, problemId, code, language) => {
-
   if (!userId || !problemId || !code || !language) {
     throw new Error("Missing fields");
   }
 
-  // 1. fetch problem
+  // fetch full problem including driverCode and hiddenTestCases
   const problem = await Problem.findById(problemId);
   if (!problem) throw new Error("Problem not found");
 
-  // 2. create submission FIRST
+  // create submission record
   const submission = await Submission.create({
     userId,
     problemId,
     language,
-    code,
+    code,  // store the raw user function (not wrapped)
     status: "pending",
     testCasesTotal: problem.hiddenTestCases.length
   });
 
-  // 3. prepare judge0 payload
   const languageId = getLanguageById(language);
 
+  // inject user's function into driver before sending to judge0
+  const driver = getDriver(problem, language)
+  const finalCode = buildFinalCode(driver, code)
+
   const submissions = problem.hiddenTestCases.map(tc => ({
-    source_code: code,
+    source_code: finalCode,
     language_id: languageId,
     stdin: tc.input,
     expected_output: tc.output
   }));
 
-  // 4. call judge0
   const results = await runBatch(submissions);
 
-  // 5. evaluate
+  // evaluate results
   let testCasesPassed = 0;
   let runtime = 0;
   let memory = 0;
@@ -52,30 +53,29 @@ export const submitCodeService = async (userId, problemId, code, language) => {
       memory = Math.max(memory, test.memory || 0);
     } else {
       status = test.status_id === 4 ? "error" : "wrong";
-      errorMessage = test.stderr || test.compile_output || "";
+      const Buffer = (await import("buffer")).Buffer;
+      errorMessage = test.stderr
+        ? Buffer.from(test.stderr, "base64").toString("utf-8")
+        : test.compile_output
+        ? Buffer.from(test.compile_output, "base64").toString("utf-8")
+        : "";
     }
   }
 
-  // 6. update submission
+  // save result
   submission.status = status;
   submission.testCasesPassed = testCasesPassed;
   submission.runtime = runtime;
   submission.memory = memory;
   submission.errorMessage = errorMessage;
-
   await submission.save();
 
-  // 7. update user if accepted
+  // mark problem solved
   if (status === "Accepted") {
     await User.findByIdAndUpdate(userId, {
       $addToSet: { problemSolved: problemId.toString() }
     });
   }
- 
-  return {
-    status,
-    runtime,
-    memory,
-    testCasesPassed
-  };
+
+  return { status, runtime, memory, testCasesPassed, errorMessage };
 };
