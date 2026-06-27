@@ -21,44 +21,30 @@ const problemSchema = new mongoose.Schema({
 
     visibleTestCases: [
         {
-            input: {
-                type: String,
-                required: true,
-            },
-            output: {
-                type: String,
-                required: true,
-            },
-            explanation: {
-                type: String,
-                required: true
-            }
+            input: { type: String, required: true },
+            output: { type: String, required: true },
+            explanation: { type: String, required: true }
         }
     ],
 
     hiddenTestCases: [
         {
-            input: {
-                type: String,
-                required: true,
-            },
-            output: {
-                type: String,
-                required: true,
-            }
+            input: { type: String, required: true },
+            output: { type: String, required: true }
         }
     ],
 
     startCode: [
         {
-            language: {
-                type: String,
-                required: true,
-            },
-            initialCode: {
-                type: String,
-                required: true
-            }
+            language: { type: String, required: true },
+            initialCode: { type: String, required: true }
+        }
+    ],
+
+    driverCode: [
+        {
+            language: { type: String, required: true },
+            code: { type: String, required: true }
         }
     ],
 
@@ -70,14 +56,8 @@ const problemSchema = new mongoose.Schema({
 
     referenceSolution: [
         {
-            language: {
-                type: String,
-                required: true,
-            },
-            completeCode: {
-                type: String,
-                required: true
-            }
+            language: { type: String, required: true },
+            completeCode: { type: String, required: true }
         }
     ]
 }, {
@@ -85,5 +65,4 @@ const problemSchema = new mongoose.Schema({
 });
 
 const Problem = mongoose.model('Problem', problemSchema);
-
 export default Problem;
